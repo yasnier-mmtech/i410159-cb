@@ -1,0 +1,36 @@
+name: i415576-b2b
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/i415576_probe.yml'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: egress-and-b2binpay
+        run: |
+          echo "IP=$(curl -sS -m 20 https://api.ipify.org)"
+          echo "--- ROBOTS:"
+          curl -sS -m 30 -o robots.out -w '%{http_code} %{size_download}\n' https://api.b2binpay.net/robots.txt
+          echo "--- ROOT:"
+          curl -sS -m 30 -o root.out -w '%{http_code} %{size_download}\n' https://api.b2binpay.net/ || true
+          head -c 400 root.out; echo
+          echo "--- TOKEN:"
+          printf '%s' '{"data":{"type":"auth-token","attributes":{"client_id":"DaoJmjxtitrU3","client_secret":"B6zjoi8KOlZ0h"}}}' > token_body.json
+          curl -sS -m 40 -X POST https://api.b2binpay.net/token/ -H 'Content-Type: application/vnd.api+json' -H 'Accept: application/vnd.api+json' --data-binary @token_body.json -o token.out -w '%{http_code} %{size_download}\n'
+          echo "TOKEN_BODY:"; head -c 1200 token.out; echo
+          TOK=$(python3 -c "import json;d=json.load(open('token.out'));print(d['data']['attributes']['access'])" 2>/dev/null || true)
+          if [ -n "$TOK" ]; then
+            echo "TOKEN_OK len=${#TOK}"
+            echo "--- WALLETS:"
+            curl -sS -m 40 'https://api.b2binpay.net/wallet/?page[size]=50' -H "Authorization: Bearer $TOK" -H 'Content-Type: application/vnd.api+json' -o wallets.out -w '%{http_code} %{size_download}\n'
+            head -c 6000 wallets.out; echo
+            echo "--- WALLET 3008:"
+            curl -sS -m 40 'https://api.b2binpay.net/wallet/3008/' -H "Authorization: Bearer $TOK" -H 'Content-Type: application/vnd.api+json' -o w3008.out -w '%{http_code} %{size_download}\n'
+            head -c 3000 w3008.out; echo
+          else
+            echo "NO_TOKEN_PARSED"
+          fi
